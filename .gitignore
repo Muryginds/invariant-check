@@ -1,0 +1,30 @@
+# Local data and credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.bin
+*.db*
+*.sqlite*
+*.log
+*.zip
+*.whl
+*.tar.gz
+*.jsonl
+.hermes/
+local/
+cache/
+storage/
+deps/
+task.md
+
+# Development artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.coverage
+.DS_Store
+.idea/
+.vscode/
