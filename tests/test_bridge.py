@@ -36,7 +36,26 @@ class Desktop(unittest.TestCase):
         self.assertTrue(bridge.exists(), 'owner CLI missing')
         return subprocess.run([sys.executable,'-B',str(bridge),*args], text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5,
-                              env=dict(os.environ, HERMES_HOME=str(self.owner)))
+                              env={'HERMES_HOME': str(self.owner), 'IC_NO_CACHE': '0'})
+
+    def test_child_environment(self):
+        # A real invocation, but the launcher may only pass two public settings.
+        with patch.object(subprocess, 'run', wraps=subprocess.run) as call:
+            self.assertEqual(self.owner_call('recall', *self.scope).returncode, 0)
+            self.assertEqual(set(call.call_args.kwargs['env']), {'HERMES_HOME', 'IC_NO_CACHE'})
+
+    def test_maximum_packet_and_wrong_role(self):
+        rows = [(-2147483648,) * 32, (2147483647,) * 32]
+        for row in rows:
+            self.assertEqual(self.owner_call('remember', *self.scope, '--synthetic',
+                                             *map(str, row)).stdout.strip(), 'SAVED')
+        packet = self.owner_call('recall', *self.scope).stdout.strip()
+        self.assertLessEqual(len(packet.encode()), 1024)
+        with patch.dict(os.environ, IC_REPLAY_REPLY=packet):
+            self.assertEqual(replay.recall(*self.scope), rows[::-1])
+        (self.owner / '.invariant-check-client').touch()
+        self.assertNotEqual(self.owner_call('recall', *self.scope).returncode, 0)
+        self.assertNotEqual(self.owner_call('remember', *self.scope, '--synthetic', '1').returncode, 0)
 
     def test_invalid_queries(self):
         for args in [('remember',*self.scope,'6','9'), ('remember',*self.scope,'--synthetic','true'),
