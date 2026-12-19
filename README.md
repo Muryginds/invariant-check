@@ -4,15 +4,24 @@
 
 ## Установка в Hermes (Linux и macOS)
 
-Скачайте и распакуйте исходники через **Code → Download ZIP**. Просмотрите `SKILL.md` и `scripts/`. Из корня распакованного проекта выполните:
+Для стабильной версии через Hermes Hub (из основной ветки):
+
+```sh
+hermes skills install Muryginds/invariant-check/invariant-check --category software-development --yes
+hermes skills audit invariant-check --deep
+```
+
+Обновление: `hermes skills update invariant-check`. В версии 0.3.0 скилл лежал в корне. При переходе со старого адреса сохраните резервную копию и локальные правки, затем удалите старую установку Hub через `hermes skills uninstall invariant-check` и установите по новому адресу. Не отключайте проверку безопасности. Для автозагрузки добавьте `invariant-check` в список `skills.auto_load`, сохранив другие элементы. Начните новый чат.
+
+Для ручной установки конкретной версии скачайте её исходники через **Code → Download ZIP**. Просмотрите `invariant-check/SKILL.md` и `invariant-check/scripts/`. Из корня распакованного проекта выполните:
 
 ```sh
 (
 set -eu
-skill="${HERMES_HOME:-$HOME/.hermes}/skills/invariant-check"
+skill="${HERMES_HOME:-$HOME/.hermes}/skills/software-development/invariant-check"
 mkdir -p "$(dirname "$skill")"
 mkdir "$skill"
-cp -R SKILL.md scripts references "$skill/"
+cp -R invariant-check/SKILL.md invariant-check/scripts invariant-check/references "$skill/"
 python3 -B "$skill/scripts/demo.py"
 )
 ```
@@ -25,15 +34,27 @@ python3 -B "$skill/scripts/demo.py"
 
 > Примени invariant-check к функции бронирования. Брони, которые только касаются границами, не пересекаются. Найди контрпример, покажи ожидание и факт, укажи, какие входы проверены. Код не меняй.
 
-`probe` проверяет выборку, `grid` — заданную конечную область, `prove` с Z3 — свойство формальной модели. Доказательство для модели не гарантирует корректность всей программы. [Подробнее о проверках](references/deep.md).
+`probe` проверяет выборку, `grid` перебирает заданную конечную область, а `prove` проверяет правило с помощью Z3. [Подробнее о проверках](invariant-check/references/deep.md).
+
+## Что проверяет Z3
+
+[Z3](https://microsoft.github.io/z3guide/docs/logic/basiccommands/) — математический решатель, не нейросеть. Модель — это описание допустимых входов и логики алгоритма в виде формул. Например, брони конфликтуют, только если у них есть общая минута. Если алгоритм считает соседние брони 10:00–11:00 и 11:00–12:00 конфликтующими, это контрпример.
+
+`prove` спрашивает: **есть ли допустимый вход, на котором алгоритм нарушает правило?** Для этого запроса `sat` означает, что есть контрпример, `unsat` — что нарушение невозможно в заданной модели, `unknown` — что ответа нет. Доказательство относится к модели, а не ко всей программе: найденный пример нужно повторить на реальном коде.
+
+## Общий кеш на компьютере пользователя (экспериментально)
+
+Локальный Hermes работает с одним файлом. Удалённый агент может запросить через Hermes Desktop до двух синтетических примеров для конкретного правила и проверить их заново. Для этого нужны скилл на обеих машинах и пустой файл `.invariant-check-client` в профиле **только удалённого агента**. При отключении компьютера проверка продолжится без кеша. Синхронизации в фоне нет; ключи и числа видны в вызовах инструментов. [Настройка и ограничения](invariant-check/references/replay.md).
 
 ## Без Hermes
 
-Для обычного демо достаточно Python 3 (проверено на 3.14). Для полного набора тестов нужен `z3-solver` в текущем окружении Python. Из корня проекта на Linux или macOS:
+Для обычного демо достаточно Python 3.9+. Для полного набора тестов нужен `z3-solver` в текущем окружении Python. Из корня проекта на Linux или macOS:
 
 ```sh
-python3 -B scripts/demo.py --z3
-PYTHONPATH="$PWD/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m unittest discover -s tests
+python3 -B invariant-check/scripts/demo.py --z3
+PYTHONPATH="$PWD/invariant-check/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m unittest discover -s tests
 ```
 
-**Приватность.** [Необязательный кеш](references/replay.md) хранит только явно сохранённые числовые примеры в файле `$HERMES_HOME/.invariant-check-v1.bin` (до 32 КиБ). Используйте только синтетические данные: числа не шифруются. Отключение — `IC_NO_CACHE=1`. Без явно заданного абсолютного `HERMES_HOME` кеш не используется. Не публикуйте рабочие данные и выводы тестов с личной информацией.
+Перед релизом из чистой копии запустите `python3 -B tests/audit_package.py` в окружении Hermes с его исходниками в `PYTHONPATH`. Устанавливается только каталог `invariant-check/`; `tests/` остаётся в репозитории. Аудит проверяет состав пакета и требует ноль находок штатного сканера.
+
+**Приватность.** [Необязательный кеш](invariant-check/references/replay.md) хранит только явно сохранённые числовые примеры в файле `$HERMES_HOME/.invariant-check-v1.bin` (до 32 КиБ). Используйте только синтетические данные: числа не шифруются. Отключение — `IC_NO_CACHE=1`. Без явно заданного абсолютного `HERMES_HOME` кеш не используется. Не публикуйте рабочие данные и выводы тестов с личной информацией.
