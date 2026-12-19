@@ -36,7 +36,12 @@ def _path(path):
     home = os.environ.get('HERMES_HOME', '')
     if not home or not Path(home).is_absolute():
         raise ValueError('profile unavailable')
-    return Path(home) / '.invariant-check-v1.bin'
+    root = Path(home)
+    try:
+        (root / '.invariant-check-client').lstat()
+    except FileNotFoundError:
+        return root / '.invariant-check-v1.bin'
+    raise OSError('client has no local store')
 
 
 @contextmanager
@@ -76,10 +81,34 @@ def _records(data, now, prefix=MAGIC):
             yield seq, pos, p, r, tuple(values[:n])
 
 
+def _reply(packet, key):
+    import json
+    if not packet or len(packet) > 1024:
+        return []
+    try:
+        version, fingerprint, rows = json.loads(packet)
+    except (TypeError, ValueError, RecursionError):
+        return []
+    if (version != 'ic1' or fingerprint != key.hex() or type(rows) is not list
+            or len(rows) > PER_RULE or any(type(row) is not list or not 1 <= len(row) <= 32
+            or any(type(x) is not int or not -(1<<31) <= x < (1<<31) for x in row) for row in rows)):
+        return []
+    return [tuple(row) for row in rows]
+
+
 def recall(project, rule, revision, *, path=None):
     """Two most recent compatible vectors at most. A miss is never a verdict."""
     try:
         p, r = _key(project, rule, revision)
+        if path is None and os.environ.get('IC_NO_CACHE') != '1':
+            home = Path(os.environ.get('HERMES_HOME', ''))
+            if home.is_absolute():
+                try:
+                    (home / '.invariant-check-client').lstat()
+                except FileNotFoundError:
+                    pass
+                else:
+                    return _reply(os.environ.get('IC_REPLAY_REPLY', ''), p+r)
         with _open(path, False) as (_, data):
             matches = sorted(_records(data, int(time.time()), MAGIC+p+r), reverse=True)
         return [row[-1] for row in matches[:PER_RULE]]
