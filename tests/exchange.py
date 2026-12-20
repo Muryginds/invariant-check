@@ -4,9 +4,11 @@ Without arguments the whole exchange plays in a fresh temporary profile that
 HERMES_HOME of the caller never touches, one process per step:
 client offline -> owner CLI remember demo-stock craft.max v1 --synthetic 6 9
 -> owner -> owner CLI recall -> client online (IC_REPLAY_REPLY).
+The scripts of this copy are imported first, so no PYTHONPATH is needed.
 Single modes offline, owner and online read HERMES_HOME from the environment
 and name the missing step instead of failing on a bare assertion. The owner
-profile must be an empty test directory named ic-test-owner before CLI use.
+profile must be an empty test directory named ic-test-owner before CLI use;
+a client profile must hold the empty marker file and nothing else.
 """
 import os
 import statistics
@@ -16,7 +18,14 @@ import tempfile
 import time
 from pathlib import Path
 
+SCRIPTS = Path(__file__).resolve().parent.parent / 'invariant-check' / 'scripts'
+if not SCRIPTS.is_dir():
+    raise SystemExit(f'scripts directory of this copy not found: {SCRIPTS}')
+sys.path.insert(0, str(SCRIPTS))  # this copy first, whatever PYTHONPATH says
 import ic_replay as store
+
+if Path(store.__file__).resolve().parent != SCRIPTS:
+    raise SystemExit(f'ic_replay imported from {store.__file__}, expected {SCRIPTS}')
 
 scope = ('demo-stock', 'craft.max', 'v1')
 domain = [(a, b) for a in range(16) for b in range(16)]
@@ -35,11 +44,23 @@ def run(cap):
                        valid=lambda v: v in domain, domain=domain)
 
 
+def profile(root, keep):
+    """Refuse anything but the kept files of a disposable profile; delete nothing."""
+    if not root.is_absolute() or not root.is_dir() or root.is_symlink():
+        raise SystemExit(f'Use an absolute disposable test profile directory, got {root}')
+    extra = sorted(p.name for p in root.iterdir() if p.name not in keep)
+    if extra:
+        raise SystemExit(f'unexpected files in the test profile {root}: {extra}')
+
+
 def client(online):
     root = Path(os.getenv('HERMES_HOME', ''))
-    cache, marker = root / FILE, root / MARKER
-    if not root.is_absolute() or not marker.is_file() or cache.exists():
-        raise SystemExit('Use a disposable client profile holding only the empty marker ' + MARKER)
+    marker = root / MARKER
+    profile(root, {MARKER})
+    if not marker.is_file() or marker.is_symlink():
+        raise SystemExit('Client test profile must hold the regular marker file ' + MARKER)
+    if marker.stat().st_size:
+        raise SystemExit('Marker ' + MARKER + ' must be empty')
     hints = [(8, 12), (6, 9)] if online else []
     recalled = store.recall(*scope)
     if recalled != hints:
@@ -65,16 +86,17 @@ def client(online):
     assert fixed['status'] == 'EXHAUSTIVE' and fixed['count'] == 256
     print('fixed:', fixed)
     assert store.remember(*scope, (6, 9), synthetic=True) == 'UNAVAILABLE'
-    assert not cache.exists()
+    assert not (root / FILE).exists()
 
 
 def owner():
     root = Path(os.getenv('HERMES_HOME', ''))
     cache = root / FILE
-    if not root.is_absolute() or root.name != 'ic-test-owner' or root.is_symlink():
+    if not root.is_absolute() or root.name != 'ic-test-owner':
         raise SystemExit('Use a disposable owner profile named ic-test-owner')
-    if not root.is_dir() or set(root.iterdir()) - {cache} or cache.is_symlink():
-        raise SystemExit('Owner test profile must hold only ' + FILE)
+    profile(root, {FILE})
+    if cache.is_symlink():
+        raise SystemExit(FILE + ' must be a regular file')
     if store.recall(*scope) != [(6, 9)]:
         raise SystemExit('Owner store must hold exactly (6, 9): run ic_bridge.py remember '
                          + ' '.join(scope) + ' --synthetic 6 9 first')
@@ -90,7 +112,7 @@ def owner():
     elapsed = []
     for _ in range(11):
         start = time.perf_counter_ns()
-        packet = subprocess.check_output([sys.executable, '-B', str(Path(store.__file__).with_name('ic_bridge.py')),
+        packet = subprocess.check_output([sys.executable, '-B', str(SCRIPTS / 'ic_bridge.py'),
                                           'recall', *scope], env={'HERMES_HOME': str(root)}, timeout=5)
         elapsed.append((time.perf_counter_ns()-start)/1e6)
         assert store._reply(packet, b''.join(store._key(*scope))) == [(8, 12), (6, 9)]
@@ -99,8 +121,7 @@ def owner():
 
 def exchange():
     """Every step in its own process inside one disposable profile, in the only valid order."""
-    scripts = Path(store.__file__).resolve().parent
-    bridge, script = str(scripts / 'ic_bridge.py'), str(Path(__file__).resolve())
+    bridge, script = str(SCRIPTS / 'ic_bridge.py'), str(Path(__file__).resolve())
     reply = ''
     with tempfile.TemporaryDirectory(prefix='ic-exchange-') as tmp:
         owner_home, client_home = Path(tmp) / 'ic-test-owner', Path(tmp) / 'client'
@@ -113,7 +134,7 @@ def exchange():
                 ('owner CLI recall', owner_home, [bridge, 'recall', *scope]),
                 ('client online', client_home, [script, 'online'])]
         for label, home, command in plan:
-            env = {'HERMES_HOME': str(home), 'IC_NO_CACHE': '0', 'PYTHONPATH': str(scripts),
+            env = {'HERMES_HOME': str(home), 'IC_NO_CACHE': '0',
                    'IC_REPLAY_REPLY': reply if label == 'client online' else ''}
             out = subprocess.run([sys.executable, '-B', *command], env=env, text=True,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
