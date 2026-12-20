@@ -28,6 +28,8 @@ def events():
     if out['count'] != sum(3**i for i in range(7)):
         raise RuntimeError('missing traces')
     check('empty grid', grid([[]], rule, once), 'EMPTY')
+    check('wrong alphabet', grid(['ABD'], rule, once, declared_axes=['ABC']),
+          'COVERAGE_MISMATCH')
 
 
 def booking():
