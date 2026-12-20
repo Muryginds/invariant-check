@@ -1,4 +1,6 @@
 """Small, local checks on pure functions with immutable inputs. No eval or external I/O."""
+import time
+from contextvars import ContextVar
 from itertools import islice, product
 from math import isfinite, prod
 
@@ -269,3 +271,47 @@ def decision_card(result):
                        out.get('phase', 'full') == 'full' and
                        type(n) is int and n > 0 and out.get('checked') == n)
     return out
+
+
+_review_state = ContextVar('review_state', default=None)
+
+
+def review_chain(initial, step, *, timeout_ms):
+    """Allow at most three synchronous passes on one question, including the first.
+
+    step(basis_id, remaining_ms) returns a new decision-relevant basis ID or None.
+    Caller supplies stable IDs and must bound blocking work independently. This
+    cooperative deadline cannot interrupt a callback. STOP is not a verdict.
+    """
+    if _review_state.get() is not None:
+        _review_state.set('nested')
+        return dict(status='NESTED', calls=0)
+    if type(timeout_ms) is not int or not 1 <= timeout_ms <= 600000:
+        raise ValueError('timeout_ms must be an integer from 1 to 600000')
+    if type(initial) is not str or not initial.strip() or not callable(step):
+        raise ValueError('expected a nonempty basis ID and callable step')
+    deadline = time.monotonic_ns() + timeout_ms * 1_000_000
+    key, seen = initial, set()
+    for calls in range(3):
+        seen.add(key)
+        remaining_ms = (deadline - time.monotonic_ns()) // 1_000_000
+        if remaining_ms < 1:
+            return dict(status='TIMEOUT', calls=calls)
+        token = _review_state.set('active')
+        try:
+            key = step(key, remaining_ms)
+            if _review_state.get() == 'nested':
+                return dict(status='NESTED', calls=calls + 1)
+        except Exception:
+            return dict(status='ERROR', calls=calls + 1)
+        finally:
+            _review_state.reset(token)
+        if time.monotonic_ns() >= deadline:
+            return dict(status='TIMEOUT', calls=calls + 1)
+        if key is None:
+            return dict(status='STOP', calls=calls + 1)
+        if type(key) is not str or not key.strip():
+            return dict(status='ERROR', calls=calls + 1)
+        if key in seen:
+            return dict(status='REPEAT', calls=calls + 1)
+    return dict(status='LIMIT', calls=3)
