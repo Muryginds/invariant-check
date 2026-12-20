@@ -1,13 +1,78 @@
 """Small, local checks on pure functions with immutable inputs. No eval or external I/O."""
-from itertools import product
-from math import prod
+from itertools import islice, product
+from math import isfinite, prod
 
 
-def grid(axes, reference, candidate, *, limit=100000):
-    """Exhaust only the supplied finite indexable axes. Compare scalar results strictly."""
-    axes = tuple(axes)
-    total = prod(map(len, axes))
-    result = dict(total=total, count=0)
+def _axis_key(value):
+    """Keep Python's True, 1, 1.0 and signed zero distinct, even in tuples."""
+    kind = type(value)
+    if kind is tuple:
+        return tuple, tuple(map(_axis_key, value))
+    if kind is float and isfinite(value):
+        return float, value.hex()
+    if value is None or kind in (bool, int, str, bytes):
+        return kind, value
+    raise TypeError('unsupported coverage value')
+
+
+def _checked_axes(axes, declared, limit, result):
+    """Validate the exact pools that product will consume, not a second iteration."""
+    sizes = tuple(map(len, axes))
+    required = tuple(map(len, declared))
+    result.update(total=prod(sizes) if sizes else 0,
+                  declared_total=prod(required) if required else 0)
+    if len(sizes) != len(required):
+        result.update(status='COVERAGE_MISMATCH', reason='axis count')
+        return
+    for i, (actual, wanted) in enumerate(zip(sizes, required)):
+        if actual != wanted:
+            result.update(status='COVERAGE_MISMATCH', reason='axis size',
+                          axis=i, supplied_size=actual, declared_size=wanted)
+            return
+    if not result['total'] or result['total'] > limit:
+        return axes  # grid handles these cases without reading the pools
+    pools = []
+    for i, size in enumerate(sizes):
+        supplied = tuple(islice(axes[i], size + 1))
+        expected = tuple(islice(declared[i], size + 1))
+        if len(supplied) != size or len(expected) != size:
+            result.update(status='COVERAGE_MISMATCH', axis=i, reason='axis length changed')
+            return
+        wanted = set(map(_axis_key, expected))
+        if len(wanted) != size:
+            result.update(status='COVERAGE_MISMATCH', axis=i, reason='duplicate in declaration')
+            return
+        for value in supplied:
+            key = _axis_key(value)
+            if key not in wanted:
+                result.update(status='COVERAGE_MISMATCH', axis=i, reason='unexpected or repeated value')
+                return
+            wanted.remove(key)
+        pools.append(supplied)
+    return pools
+
+
+def grid(axes, reference, candidate, *, limit=100000, declared_axes=None):
+    """Exhaust supplied axes; optionally check them against an independent contract."""
+    if declared_axes is None:
+        axes = tuple(axes)
+        result = dict(total=prod(map(len, axes)), count=0)
+    else:
+        result = dict(count=0, checked=0)
+        try:
+            axes = _checked_axes(tuple(axes), tuple(declared_axes), limit, result)
+        except Exception as exc:
+            return dict(result, status='ERROR', stage='coverage', reason=repr(exc))
+        if 'status' in result:
+            return result
+    out = _compare_grid(axes, reference, candidate, limit, result)
+    if declared_axes is not None:
+        out['checked'] = out['count'] + int(out['status'] == 'FAIL')
+    return out
+
+
+def _compare_grid(axes, reference, candidate, limit, result):
+    total = result['total']
     if not axes or not total:
         return dict(result, status='EMPTY')
     if total > limit:
