@@ -52,18 +52,34 @@ def _checked_axes(axes, declared, limit, result):
     return pools
 
 
+def _stop(axes, total, limit, result):
+    if not axes or not total:
+        return dict(result, status='EMPTY')
+    if total > limit:
+        return dict(result, status='UNKNOWN', reason='grid exceeds limit')
+    return None
+
+
+def _prepare_declared(axes, declared, limit):
+    result = dict(count=0, checked=0)
+    try:
+        pools = _checked_axes(tuple(axes), tuple(declared), limit, result)
+        if 'status' in result:
+            return None, result
+        stop = _stop(pools, result['total'], limit, result)
+        return (None, stop) if stop is not None else (pools, result)
+    except Exception as exc:
+        return None, dict(result, status='ERROR', stage='coverage', reason=repr(exc))
+
+
 def grid(axes, reference, candidate, *, limit=100000, declared_axes=None):
-    """Exhaust supplied axes; optionally check them against an independent contract."""
+    """Exhaust supplied axes; optionally check against an independent contract."""
     if declared_axes is None:
         axes = tuple(axes)
         result = dict(total=prod(map(len, axes)), count=0)
     else:
-        result = dict(count=0, checked=0)
-        try:
-            axes = _checked_axes(tuple(axes), tuple(declared_axes), limit, result)
-        except Exception as exc:
-            return dict(result, status='ERROR', stage='coverage', reason=repr(exc))
-        if 'status' in result:
+        axes, result = _prepare_declared(axes, declared_axes, limit)
+        if axes is None:
             return result
     out = _compare_grid(axes, reference, candidate, limit, result)
     if declared_axes is not None:
@@ -73,10 +89,9 @@ def grid(axes, reference, candidate, *, limit=100000, declared_axes=None):
 
 def _compare_grid(axes, reference, candidate, limit, result):
     total = result['total']
-    if not axes or not total:
-        return dict(result, status='EMPTY')
-    if total > limit:
-        return dict(result, status='UNKNOWN', reason='grid exceeds limit')
+    stop = _stop(axes, total, limit, result)
+    if stop is not None:
+        return stop
     for args in product(*axes):
         stage = 'reference'
         try:
@@ -172,3 +187,85 @@ def prove(inputs, domain, claim, *, timeout_ms=5000):
             example = solver.model()
             result['guard_witness'] = {str(x): str(example.eval(x, model_completion=True)) for x in inputs}
         solver.add(z3.Not(claim))
+
+
+def challenge(rule, control, mutant, *, axes, declared_axes, limit=100000):
+    """Compare a pure control and a known defect against one boolean rule."""
+    if type(limit) is not int or limit < 1:
+        raise ValueError('positive integer limit required')
+    pools, meta = _prepare_declared(axes, declared_axes, limit)
+    if pools is None:
+        return dict(meta, phase='coverage')
+
+    def evaluate(fn):
+        def holds(*xs):
+            answer = rule(*xs, fn(*xs))
+            if type(answer) is not bool:
+                raise TypeError('rule must return bool')
+            return answer
+        r = grid(pools, lambda *xs: True, holds, limit=limit)
+        return dict(r, declared_total=meta['declared_total'],
+                    checked=r['count'] + int(r['status'] == 'FAIL'))
+
+    good = evaluate(control)
+    if good['status'] != 'EXHAUSTIVE':
+        status = 'INVALID_CONTROL' if good['status'] == 'FAIL' else good['status']
+        return dict(good, phase='control', status=status)
+    bad = evaluate(mutant)
+    status = {'FAIL': 'DETECTED', 'EXHAUSTIVE': 'SURVIVED'}.get(bad['status'], bad['status'])
+    return dict(bad, phase='mutant', status=status, control_checked=good['checked'])
+
+
+def reduce_trace(trace, failure_id, *, valid, budget=64):
+    """Remove events preserving a stable failure ID. Count validation attempts too."""
+    if type(trace) is not tuple or type(budget) is not int or budget < 2:
+        raise ValueError('tuple trace and budget >= 2 required')
+    best, calls, key = trace, 0, None
+
+    def result(status):
+        return dict(status=status, trace=best, id=key, calls=calls)
+
+    def run(value, *, required=False):
+        nonlocal calls
+        calls += 1
+        admissible = valid(value)
+        if type(admissible) is not bool or (required and not admissible):
+            raise ValueError('invalid trace or predicate')
+        tag = failure_id(value) if admissible else None
+        if tag is not None and (type(tag) is not str or not tag):
+            raise ValueError('expected a nonempty failure ID or None')
+        return tag
+
+    try:
+        key = run(best, required=True)
+        if key is None:
+            return result('NO_FAILURE')
+        if run(best) != key:
+            return result('UNSTABLE')
+        if calls == budget:
+            return result('PARTIAL' if best else 'UNCHANGED')
+        i = 0
+        while i < len(best) and calls < budget - 1:
+            smaller = best[:i] + best[i+1:]
+            if run(smaller) == key:
+                best, i = smaller, 0
+            else:
+                i += 1
+        if run(best) != key:
+            return result('UNSTABLE')
+        if i < len(best):
+            return result('PARTIAL')
+        return result('REDUCED' if len(best) < len(trace) else 'UNCHANGED')
+    except Exception:
+        return result('ERROR')
+
+
+def decision_card(result):
+    """Project a trusted result, without the input, exception or solver model."""
+    keys = ('status', 'phase', 'stage', 'checked', 'declared_total', 'checks')
+    out = {k: result[k] for k in keys if k in result}
+    n = out.get('declared_total')
+    out['complete'] = (out.get('status') == 'EXHAUSTIVE' and
+                       out.get('phase', 'full') == 'full' and
+                       type(n) is int and n > 0 and out.get('checked') == n)
+    return out
