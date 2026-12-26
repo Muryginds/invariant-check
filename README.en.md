@@ -75,3 +75,5 @@ Use `probe` for a sample, `grid` with independent `declared_axes` for a finite p
 To try the [Z3](https://microsoft.github.io/z3guide/docs/logic/basiccommands/) example, install `z3-solver` in an isolated Python environment. Run `python3 -B invariant-check/scripts/demo.py --z3` from the repository root. The solver finds a case where two adjacent bookings are incorrectly flagged as overlapping, then checks the corrected formula.
 
 **Privacy:** replay is optional. Only store synthetic integer inputs. They are not encrypted. Set `IC_NO_CACHE=1` to disable cache access. Keep regression tests in the project, not in the cache.
+
+**Platforms:** the core checks (`probe`, `grid`, `challenge`, `prove`) run wherever Python does. [Replay](invariant-check/references/replay.md) needs `fcntl` file locks; without them the cache is disabled and checks run without hints. The install commands and `tests/exchange.py` assume POSIX and `sh`; they are not tested on Windows.
