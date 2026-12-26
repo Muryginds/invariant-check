@@ -50,7 +50,11 @@ def booking():
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--z3', action='store_true')
+    parser.add_argument('--require-z3', action='store_true',
+                        help='fail unless --z3 was given: a run without the solver is not complete')
     options = parser.parse_args()
+    if options.require_z3 and not options.z3:
+        parser.error('--require-z3 needs --z3: a run without the solver is not complete')
     events()
     if options.z3:
         booking()

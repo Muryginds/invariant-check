@@ -179,6 +179,7 @@ def check(cases, reference, candidate, *, scope=None, valid=None, domain=None,
 
         cases = members(cases)
     checks = 0
+    replay_error = None
 
     def record(result, phase):
         nonlocal checks
@@ -202,9 +203,12 @@ def check(cases, reference, candidate, *, scope=None, valid=None, domain=None,
                 continue  # invalid old hints cannot prevent fresh checks
         if eligible:
             out = record(probe(eligible, reference, candidate, budget=PER_RULE), 'replay')
-            if out['status'] != 'SAMPLE':
+            if out['status'] == 'FAIL':
                 return out
+            if out['status'] == 'ERROR':  # a stale hint that passes valid() can still crash a function
+                replay_error = {k: out[k] for k in ('stage', 'reason', 'input') if k in out}
     out = record(probe(cases, reference, candidate, budget=budget), 'probe')
     if domain is None or out['status'] not in ('SAMPLE', 'EMPTY'):
-        return out
-    return record(grid([domain], reference, candidate, limit=limit), 'full')
+        return dict(out, replay_error=replay_error) if replay_error else out
+    out = record(grid([domain], reference, candidate, limit=limit), 'full')
+    return dict(out, replay_error=replay_error) if replay_error else out

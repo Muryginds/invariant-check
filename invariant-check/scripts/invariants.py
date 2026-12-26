@@ -76,9 +76,14 @@ def _prepare_declared(axes, declared, limit):
 
 def grid(axes, reference, candidate, *, limit=100000, declared_axes=None):
     """Exhaust supplied axes; optionally check against an independent contract."""
+    if type(limit) is not int or limit < 1:
+        raise ValueError('positive integer limit required')
     if declared_axes is None:
-        axes = tuple(axes)
-        result = dict(total=prod(map(len, axes)), count=0)
+        try:
+            axes = tuple(axes)
+            result = dict(total=prod(map(len, axes)), count=0)
+        except Exception as exc:
+            return dict(count=0, status='ERROR', stage='coverage', reason=repr(exc))
     else:
         axes, result = _prepare_declared(axes, declared_axes, limit)
         if axes is None:
@@ -87,6 +92,14 @@ def grid(axes, reference, candidate, *, limit=100000, declared_axes=None):
     if declared_axes is not None:
         out['checked'] = out['count'] + int(out['status'] == 'FAIL')
     return out
+
+
+def _verdict(expected, actual):
+    """None when equal, ERROR when both sides are NaN (no verdict), else FAIL."""
+    if type(actual) is not type(expected) or actual != expected:
+        both_nan = type(expected) is float and type(actual) is float and expected != expected and actual != actual
+        return 'ERROR' if both_nan else 'FAIL'
+    return None
 
 
 def _compare_grid(axes, reference, candidate, limit, result):
@@ -101,7 +114,10 @@ def _compare_grid(axes, reference, candidate, limit, result):
             stage = 'candidate'
             actual = candidate(*args)
             stage = 'comparison'
-            if type(actual) is not type(expected) or actual != expected:
+            verdict = _verdict(expected, actual)
+            if verdict == 'ERROR':
+                return dict(result, status='ERROR', input=args, stage=stage, reason='NaN from both sides')
+            if verdict:
                 return dict(result, status='FAIL', input=args, expected=expected, actual=actual)
         except Exception as exc:
             return dict(result, status='ERROR', input=args, stage=stage, reason=repr(exc))
@@ -132,7 +148,10 @@ def probe(cases, reference, candidate, *, budget=16):
             stage = 'candidate'
             actual = candidate(case)
             stage = 'comparison'
-            if type(actual) is not type(expected) or actual != expected:
+            verdict = _verdict(expected, actual)
+            if verdict == 'ERROR':
+                return dict(result, status='ERROR', input=(case,), stage=stage, reason='NaN from both sides')
+            if verdict:
                 return dict(result, status='FAIL', input=(case,), expected=expected, actual=actual)
             result['count'] += 1
     except Exception as exc:

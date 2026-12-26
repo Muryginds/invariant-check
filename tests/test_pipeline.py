@@ -50,4 +50,17 @@ class Pipeline(unittest.TestCase):
   self.assertEqual(m.check([(0,)],sum,lambda t:1/0,domain=[(0,)])['status'],'ERROR')
   self.assertEqual(m.check([],sum,sum,domain=[(0,)])['status'],'EXHAUSTIVE')
   self.assertFalse(self.p.exists())
+ def test_replay_error_does_not_block_fresh_checks(self):
+  m.remember(*self.k,(7,),synthetic=True)
+  seen=[]
+  def fragile(x):
+   seen.append(x)
+   if x==(7,):raise RuntimeError('stale hint')
+   return x[0]*2
+  out=m.check([(1,),(2,)],fragile,lambda x:x[0]*2,scope=self.k,valid=self.valid,domain=[(1,),(2,)])
+  self.assertEqual((out['status'],out['phase'],out['count']),('EXHAUSTIVE','full',2))
+  self.assertEqual((out['replay_error']['stage'],out['replay_error']['input']),('reference',((7,),)))
+  self.assertEqual(seen,[(7,),(1,),(2,),(1,),(2,)])
+  clean=m.check([(1,)],fragile,lambda x:x[0]*2,scope=self.k,valid=lambda t:False)
+  self.assertEqual((clean['status'],'replay_error' in clean),('SAMPLE',False))
 if __name__=='__main__':unittest.main(verbosity=2)
