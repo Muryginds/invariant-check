@@ -22,10 +22,19 @@ def events():
                 balance += 1
                 seen.add(token)
         return balance
-    check('duplicate', grid([histories], rule, len), 'FAIL')
-    out = grid([histories], rule, once)
+    # Independent specification: grow each level from the previous one.
+    layer = ['']
+    required = layer.copy()
+    for _ in range(6):
+        layer = [prefix + letter for prefix in layer for letter in ('A', 'B', 'C')]
+        required.extend(layer)
+    bad = grid([histories], rule, len, declared_axes=[required])
+    if bad['status'] != 'FAIL':
+        raise RuntimeError(f"coverage or negative control failed: {bad['status']}")
+    check('duplicate', bad, 'FAIL')
+    out = grid([histories], rule, once, declared_axes=[required])
     check('deduplicated', out, 'EXHAUSTIVE')
-    if out['count'] != sum(3**i for i in range(7)):
+    if not out['checked'] == out['declared_total'] == sum(3**i for i in range(7)):
         raise RuntimeError('missing traces')
     check('empty grid', grid([[]], rule, once), 'EMPTY')
     check('wrong alphabet', grid(['ABD'], rule, once, declared_axes=['ABC']),

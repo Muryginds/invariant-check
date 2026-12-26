@@ -1,6 +1,7 @@
 """Small, local checks on pure functions with immutable inputs. No eval or external I/O."""
 import time
 from contextvars import ContextVar
+from decimal import Decimal
 from itertools import islice, product
 from math import isfinite, prod
 
@@ -96,8 +97,12 @@ def grid(axes, reference, candidate, *, limit=100000, declared_axes=None):
 
 def _verdict(expected, actual):
     """None when equal, ERROR when both sides are NaN (no verdict), else FAIL."""
-    if type(actual) is not type(expected) or actual != expected:
-        both_nan = type(expected) is float and type(actual) is float and expected != expected and actual != actual
+    if type(actual) is not type(expected):
+        return 'FAIL'
+    if type(expected) is Decimal and (expected.is_nan() or actual.is_nan()):
+        return 'ERROR' if expected.is_nan() and actual.is_nan() else 'FAIL'
+    if actual != expected:
+        both_nan = type(expected) is float and expected != expected and actual != actual
         return 'ERROR' if both_nan else 'FAIL'
     return None
 
@@ -107,7 +112,11 @@ def _compare_grid(axes, reference, candidate, limit, result):
     stop = _stop(axes, total, limit, result)
     if stop is not None:
         return stop
-    for args in product(*axes):
+    try:
+        combinations = product(*axes)  # reads the pools eagerly
+    except Exception as exc:
+        return dict(result, status='ERROR', stage='coverage', reason=repr(exc))
+    for args in combinations:
         stage = 'reference'
         try:
             expected = reference(*args)
@@ -171,6 +180,8 @@ def prove(inputs, domain, claim, *, timeout_ms=5000):
         return z3.is_const(x) and x.decl().kind() == z3.Z3_OP_UNINTERPRETED
     if not inputs or not all(named(x) for x in inputs) or len(set(map(str, inputs))) != len(inputs):
         raise ValueError('list distinct named input constants')
+    if any(term.ctx != domain.ctx for term in (claim, *inputs)):
+        raise ValueError('inputs, domain and claim must share a Z3 context')
     seen, pending = set(), [domain, claim]
     while pending:
         term = pending.pop()
@@ -182,7 +193,7 @@ def prove(inputs, domain, claim, *, timeout_ms=5000):
         pending.extend(term.children())
     if type(timeout_ms) is not int or not 1 <= timeout_ms <= 600000:
         raise ValueError('set a finite positive timeout in milliseconds (max 600000)')
-    solver = z3.Solver()
+    solver = z3.Solver(ctx=domain.ctx)
     solver.set(timeout=timeout_ms)
     solver.add(domain)
     result = dict(version=z3.get_version_string(), timeout_ms=timeout_ms)
@@ -281,7 +292,7 @@ def reduce_trace(trace, failure_id, *, valid, budget=64):
         return result('ERROR')
 
 
-def decision_card(result):
+def decision_card(result, *, detailed=False):
     """Project a trusted result, without the input, exception or solver model."""
     keys = ('status', 'phase', 'stage', 'checked', 'declared_total', 'checks')
     out = {k: result[k] for k in keys if k in result}
@@ -289,6 +300,23 @@ def decision_card(result):
     out['complete'] = (out.get('status') == 'EXHAUSTIVE' and
                        out.get('phase', 'full') == 'full' and
                        type(n) is int and n > 0 and out.get('checked') == n)
+    if 'replay_error' in result:
+        out['warnings'] = ['replay_error']
+    if detailed:
+        out.setdefault('warnings', [])
+        metrics = ('count', 'checked', 'total', 'declared_total', 'checks')
+        out['coverage'] = {k: result[k] for k in metrics if k in result}
+        verdict, action = {
+            'FAIL': ('violation', 'reproduce'),
+            'PROVED_MODEL': ('model_only', 'check_implementation'),
+            'EXHAUSTIVE': ('supplied_only', 'declare_domain'),
+            'SAMPLE': ('inconclusive', 'expand_coverage'),
+            'COVERAGE_MISMATCH': ('inconclusive', 'fix_coverage'),
+            'ERROR': ('inconclusive', 'inspect_error'),
+        }.get(out.get('status'), ('inconclusive', 'inspect_status'))
+        if out['complete']:
+            verdict, action = 'exhaustive', 'report_scope'
+        out.update(verdict=verdict, next_action=action)
     return out
 
 
