@@ -18,4 +18,9 @@ class Fast(unittest.TestCase):
    raise RuntimeError('invalid stream')
   self.assertEqual(inv.probe(cases(),abs,abs,budget=1)['status'],'SAMPLE')
   self.assertEqual(inv.probe(cases(),abs,abs,budget=2)['status'],'ERROR')
+ def test_nan_on_both_sides_is_not_a_counterexample(self):
+  nan=float('nan')
+  out=inv.probe([1],lambda _:nan,lambda _:nan)
+  self.assertEqual((out['status'],out['stage']),('ERROR','comparison'))
+  self.assertEqual(inv.probe([1],lambda _:nan,lambda _:0)['status'],'FAIL')
 if __name__=='__main__':unittest.main(verbosity=2)

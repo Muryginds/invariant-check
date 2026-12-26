@@ -148,21 +148,47 @@ def remember(project, rule, revision, case, *, synthetic=False, path=None):
 
 
 def check(cases, reference, candidate, *, scope=None, valid=None, domain=None,
-          budget=16, limit=100000):
+          budget=16, limit=100000, declared_domain=None):
     """One invariant, pure deterministic functions. Replay is extra, never coverage.
 
     If domain is given it must be the full finite list of valid cases. A scope
     is (project, rule, contract_revision); valid must check current membership.
+    declared_domain checks a snapshot before replay; checked counts full only.
     Only remember a counterexample after confirming its replay separately.
     """
-    from invariants import grid, probe
+    from invariants import grid, probe, _prepare_declared, _axis_key
     if type(budget) is not int or budget < 1:
         raise ValueError('positive integer budget required')
+    strict = declared_domain is not None
+    if strict:
+        if type(limit) is not int or limit < 1:
+            raise ValueError('positive integer limit required')
+        if domain is None:
+            raise ValueError('declared_domain requires domain')
+        pools, coverage = _prepare_declared((domain,), (declared_domain,), limit)
+        if pools is None:
+            return dict(coverage, phase='coverage', checks=0)
+        domain = pools[0]
+        allowed = {_axis_key(value) for value in domain}
+
+        def members(stream):
+            for case in stream:
+                if _axis_key(case) not in allowed:
+                    raise ValueError('case outside declared_domain')
+                yield case
+
+        cases = members(cases)
     checks = 0
+    replay_error = None
 
     def record(result, phase):
         nonlocal checks
-        checks += result['count'] + int(result['status'] == 'FAIL')
+        completed = result['count'] + int(result['status'] == 'FAIL')
+        checks += completed
+        if strict:
+            result = dict(result, total=coverage['total'],
+                          declared_total=coverage['declared_total'],
+                          checked=completed if phase == 'full' else 0)
         return dict(result, phase=phase, checks=checks)
 
     if scope is not None:
@@ -171,15 +197,18 @@ def check(cases, reference, candidate, *, scope=None, valid=None, domain=None,
         eligible = []
         for vector in recall(*scope):
             try:
-                if valid(vector) is True:
+                if (not strict or _axis_key(vector) in allowed) and valid(vector) is True:
                     eligible.append(vector)
             except Exception:
                 continue  # invalid old hints cannot prevent fresh checks
         if eligible:
             out = record(probe(eligible, reference, candidate, budget=PER_RULE), 'replay')
-            if out['status'] != 'SAMPLE':
+            if out['status'] == 'FAIL':
                 return out
+            if out['status'] == 'ERROR':  # a stale hint that passes valid() can still crash a function
+                replay_error = {k: out[k] for k in ('stage', 'reason', 'input') if k in out}
     out = record(probe(cases, reference, candidate, budget=budget), 'probe')
     if domain is None or out['status'] not in ('SAMPLE', 'EMPTY'):
-        return out
-    return record(grid([domain], reference, candidate, limit=limit), 'full')
+        return dict(out, replay_error=replay_error) if replay_error else out
+    out = record(grid([domain], reference, candidate, limit=limit), 'full')
+    return dict(out, replay_error=replay_error) if replay_error else out

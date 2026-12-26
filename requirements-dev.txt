@@ -1,0 +1,3 @@
+# Optional development dependency: only prove() and the solver tests need it.
+# The core checks (probe, grid, challenge, reduce_trace) run without it.
+z3-solver
