@@ -16,6 +16,10 @@ python3 -B invariant-check/scripts/demo.py
 
 The first `FAIL` is intentional. The corrected function passes all 1,093 sequences of up to six events from `A`, `B`, and `C`. Look for `Demo OK` at the end. No agent, account, cache, or solver is required.
 
+## Practical examples
+
+From the repository root, run `python3 -I -B examples/practical.py` with Python and its standard SQLite module. The [examples](examples/practical.py) cover rounding, limited resources, interrupted transactions and stale reads by two handlers. They use synthetic inputs and disposable databases. See the [walkthrough in Russian](examples/README.md).
+
 ## Inspect a copy
 
 Run `python3 -I -B invariant-check/scripts/doctor.py` from the repository root or `python3 -I -B scripts/doctor.py` inside the installed skill. Append `--expect` and the **package** SHA-256 from the release notes, not the ZIP digest. Exit codes: 0 for a report or match, 1 for a mismatch, 2 for invalid arguments or package layout. Only run trusted copies.
