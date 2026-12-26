@@ -16,6 +16,12 @@ python3 -B invariant-check/scripts/demo.py
 
 The first `FAIL` is intentional. The corrected function passes all 1,093 sequences of up to six events from `A`, `B`, and `C`. Look for `Demo OK` at the end. No agent, account, cache, or solver is required.
 
+## Inspect a copy
+
+Run `python3 -I -B invariant-check/scripts/doctor.py` from the repository root or `python3 -I -B scripts/doctor.py` inside the installed skill. Append `--expect` and the **package** SHA-256 from the release notes, not the ZIP digest. Exit codes: 0 for a report or match, 1 for a mismatch, 2 for invalid arguments or package layout. Only run trusted copies.
+
+The report lists the version, source fingerprint (excluding `scripts/__pycache__`), function declarations, Z3 module discovery in the isolated interpreter and cache mode. It does not open the cache or verify agent loading, solver behavior or write access. `local_supported` indicates platform support. For a detailed check result use `decision_card(result, detailed=True)` to get a verdict, coverage counters, warnings and a next action without the original inputs.
+
 ## Install in Hermes Agent
 
 ### Manual installation

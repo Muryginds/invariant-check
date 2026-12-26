@@ -201,12 +201,17 @@ def check(cases, reference, candidate, *, scope=None, valid=None, domain=None,
                     eligible.append(vector)
             except Exception:
                 continue  # invalid old hints cannot prevent fresh checks
-        if eligible:
-            out = record(probe(eligible, reference, candidate, budget=PER_RULE), 'replay')
-            if out['status'] == 'FAIL':
-                return out
-            if out['status'] == 'ERROR':  # a stale hint that passes valid() can still crash a function
-                replay_error = {k: out[k] for k in ('stage', 'reason', 'input') if k in out}
+        matches = 0
+        for vector in eligible[:PER_RULE]:
+            hint = probe([vector], reference, candidate, budget=PER_RULE)
+            if hint['status'] == 'FAIL':
+                hint['count'] = matches
+                out = record(hint, 'replay')
+                return dict(out, replay_error=replay_error) if replay_error else out
+            if hint['status'] == 'ERROR' and replay_error is None:
+                replay_error = {k: hint[k] for k in ('stage', 'reason', 'input') if k in hint}
+            matches += hint['count']
+        checks += matches
     out = record(probe(cases, reference, candidate, budget=budget), 'probe')
     if domain is None or out['status'] not in ('SAMPLE', 'EMPTY'):
         return dict(out, replay_error=replay_error) if replay_error else out

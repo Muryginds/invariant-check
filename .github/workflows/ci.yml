@@ -39,3 +39,5 @@ jobs:
           python3 -B invariant-check/scripts/demo.py --z3 --require-z3
           PYTHONPATH="$PWD/invariant-check/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m unittest discover -s tests
           python3 -B tests/exchange.py
+      - name: Mutation controls
+        run: python3 -B tests/mutations.py

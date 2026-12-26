@@ -1,0 +1,58 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+class Doctor(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / 'test skill'
+        self.home = Path(tmp.name) / 'profile'
+        self.home.mkdir()
+        source = Path(__file__).resolve().parents[1] / 'invariant-check'
+        shutil.copytree(source, self.root, ignore=shutil.ignore_patterns('__pycache__'))
+        self.script = self.root / 'scripts/doctor.py'
+        self.assertTrue(self.script.is_file(), 'missing diagnostic command')
+
+    def doctor(self, *args, status=0, disabled=False):
+        env = dict(os.environ, HERMES_HOME=str(self.home), IC_NO_CACHE=str(int(disabled)))
+        result = subprocess.run([sys.executable, '-I', '-B', str(self.script), *args], env=env,
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, status, result)
+        self.assertNotIn(str(self.home), result.stdout)
+        self.assertEqual(result.stderr, '')
+        return json.loads(result.stdout)
+
+    def test_digest(self):
+        result = self.doctor()
+        self.assertEqual(result['version'], '0.6.0')
+        self.assertIn('invariants.grid', result['functions'])
+        self.assertIn('ic_replay.check', result['functions'])
+        self.assertIsInstance(result['z3_detected'], bool)
+        digest = result['sha256']
+        self.assertRegex(digest, '^[a-f0-9]{64}$')
+        self.assertTrue(self.doctor('--expect', digest)['matches'])
+        helper = self.root / 'scripts/invariants.py'
+        with helper.open('a', encoding='utf-8') as stream:
+            stream.write("\nraise RuntimeError('must not execute')\n")
+        self.assertFalse(self.doctor('--expect', digest, status=1)['matches'])
+        helper.unlink()
+        self.assertEqual(self.doctor(status=2)['status'], 'invalid_package')
+
+    def test_cache_is_read_only(self):
+        self.assertEqual(self.doctor(disabled=True)['cache'], 'disabled')
+        self.assertEqual(list(self.home.iterdir()), [])
+        marker = self.home / '.invariant-check-client'
+        marker.touch()
+        self.assertEqual(self.doctor()['cache'], 'client')
+        self.assertEqual(list(self.home.iterdir()), [marker])
+
+    def test_extra_code(self):
+        (self.root / 'scripts/extra.py').write_text('pass')
+        self.assertEqual(self.doctor(status=2)['status'], 'invalid_package')
