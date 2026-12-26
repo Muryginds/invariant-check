@@ -31,7 +31,7 @@ class Doctor(unittest.TestCase):
 
     def test_digest(self):
         result = self.doctor()
-        self.assertEqual(result['version'], '0.6.0')
+        self.assertEqual(result['version'], '0.6.2')
         self.assertIn('invariants.grid', result['functions'])
         self.assertIn('ic_replay.check', result['functions'])
         self.assertIsInstance(result['z3_detected'], bool)
