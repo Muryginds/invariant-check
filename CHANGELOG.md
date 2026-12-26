@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
+Выпуск исходников. Версия устанавливаемого навыка остаётся 0.6.0; переустановка не нужна.
+
 ### Added
 - Исполняемые примеры в `examples/practical.py`: округление, максимальный выпуск из ограниченных запасов, восстановление после прерывания и конкуренция двух обработчиков на SQLite. Только в репозитории; состав устанавливаемого навыка не изменился.
 
@@ -38,7 +42,8 @@
 - Устанавливаемый пакет навыка отделён от тестов.
 - Объяснение доказательств на Z3 для смежных бронирований и границ такого доказательства.
 
-[Unreleased]: https://github.com/Muryginds/invariant-check/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Muryginds/invariant-check/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Muryginds/invariant-check/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Muryginds/invariant-check/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Muryginds/invariant-check/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Muryginds/invariant-check/releases/tag/v0.4.0
