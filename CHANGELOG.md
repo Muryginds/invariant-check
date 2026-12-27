@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
+### Changed
+- Сокращены README на двух языках и основная инструкция. Справочники разделены по задачам; установка и диагностика вынесены в `INSTALL.md`.
+- В метаданных остались проверенные платформы Linux и macOS. Уточнены границы `review_chain`, время запросов Z3 и правила обмена синтетическими примерами. Поведение вычислительных функций не изменилось.
+- Диагностика и аудит проверяют новый состав пакета. Добавлены проверки навигации, размера инструкций и независимых контекстов.
+
 ## [0.6.2] - 2026-12-26
 
 ### Changed
@@ -48,7 +55,8 @@
 - Устанавливаемый пакет навыка отделён от тестов.
 - Объяснение доказательств на Z3 для смежных бронирований и границ такого доказательства.
 
-[Unreleased]: https://github.com/Muryginds/invariant-check/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/Muryginds/invariant-check/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Muryginds/invariant-check/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/Muryginds/invariant-check/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/Muryginds/invariant-check/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Muryginds/invariant-check/compare/v0.5.0...v0.6.0

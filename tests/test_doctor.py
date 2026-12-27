@@ -31,7 +31,7 @@ class Doctor(unittest.TestCase):
 
     def test_digest(self):
         result = self.doctor()
-        self.assertEqual(result['version'], '0.6.2')
+        self.assertEqual(result['version'], '0.7.0')
         self.assertIn('invariants.grid', result['functions'])
         self.assertIn('ic_replay.check', result['functions'])
         self.assertIsInstance(result['z3_detected'], bool)
@@ -55,4 +55,17 @@ class Doctor(unittest.TestCase):
 
     def test_extra_code(self):
         (self.root / 'scripts/extra.py').write_text('pass')
+        self.assertEqual(self.doctor(status=2)['status'], 'invalid_package')
+    def test_reference_inventory(self):
+        refs = self.root / 'references'
+        self.doctor()
+        for guide in refs.glob('*.md'):
+            with self.subTest(missing=guide.name):
+                data = guide.read_bytes()
+                guide.unlink()
+                try:
+                    self.assertEqual(self.doctor(status=2)['status'], 'invalid_package')
+                finally:
+                    guide.write_bytes(data)
+        (refs / 'unlisted.md').write_text('# Unexpected', encoding='utf-8')
         self.assertEqual(self.doctor(status=2)['status'], 'invalid_package')
