@@ -1,3 +1,4 @@
+import contextvars
 import unittest
 from unittest.mock import patch
 
@@ -86,3 +87,20 @@ class Review(unittest.TestCase):
         self.assertEqual(ic.review_chain('next', finish, timeout_ms=1000),
                          dict(status='STOP', calls=1))
         self.assertEqual(calls, ['next'])
+    def test_separate_contexts(self):
+        # Thread defaults vary. Select the execution context explicitly.
+        for make_context, status in [(contextvars.Context, 'STOP'),
+                                     (contextvars.copy_context, 'NESTED')]:
+            with self.subTest(context=make_context):
+                called, nested = [], []
+
+                def step(key, remaining):
+                    def finish(basis, ms):
+                        called.append(basis)
+                    nested.append(make_context().run(ic.review_chain, 'child', finish,
+                                                     timeout_ms=1000))
+
+                parent = ic.review_chain('parent', step, timeout_ms=1000)
+                self.assertEqual(parent, dict(status='STOP', calls=1))
+                self.assertEqual(called, ['child'] if status == 'STOP' else [])
+                self.assertEqual(nested, [dict(status=status, calls=len(called))])

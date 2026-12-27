@@ -329,6 +329,10 @@ def review_chain(initial, step, *, timeout_ms):
     step(basis_id, remaining_ms) returns a new decision-relevant basis ID or None.
     Caller supplies stable IDs and must bound blocking work independently. This
     cooperative deadline cannot interrupt a callback. STOP is not a verdict.
+
+    Nesting is detected in this execution context only. A fresh context can
+    start its own chain. A copy of the active context inherits the guard but
+    does not report nesting back. Coordinate threads and tasks externally.
     """
     if _review_state.get() is not None:
         _review_state.set('nested')
