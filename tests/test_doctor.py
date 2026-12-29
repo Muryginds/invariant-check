@@ -53,6 +53,14 @@ class Doctor(unittest.TestCase):
         self.assertEqual(self.doctor()['cache'], 'client')
         self.assertEqual(list(self.home.iterdir()), [marker])
 
+    def test_same_version_different_guide(self):
+        original = self.doctor()
+        with (self.root / 'references/state.md').open('a', encoding='utf-8') as stream:
+            stream.write('!')
+        changed = self.doctor('--expect', original['sha256'], status=1)
+        self.assertEqual(changed['version'], original['version'])
+        self.assertFalse(changed['matches'])
+
     def test_extra_code(self):
         (self.root / 'scripts/extra.py').write_text('pass')
         self.assertEqual(self.doctor(status=2)['status'], 'invalid_package')
