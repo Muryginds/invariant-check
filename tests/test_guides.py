@@ -64,3 +64,17 @@ class Guides(unittest.TestCase):
                 self.assertEqual(len(result.failures), 4, 'one failure per oversized guide')
                 for name in paths:
                     self.assertTrue(any(name in str(case) for case, _ in result.failures), name)
+
+    def test_counterexample_examples(self):
+        import subprocess
+        import sys
+        for topic, call in [('prove', 'replay_counterexample('),
+                            ('challenge-reduce', 'reduce_args(')]:
+            text = (PACKAGE / 'references' / (topic + '.md')).read_text(encoding='utf-8')
+            blocks = re.findall(r'```python\n(.*?)\n```', text, re.S)
+            self.assertEqual(sum(call in block for block in blocks), 1, topic)
+            for block in blocks:
+                r = subprocess.run([sys.executable, '-B', '-'], input=block,
+                                   cwd=PACKAGE / 'scripts', capture_output=True,
+                                   timeout=20, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)

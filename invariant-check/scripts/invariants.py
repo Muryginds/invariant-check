@@ -170,8 +170,22 @@ def probe(cases, reference, candidate, *, budget=16):
     return dict(result, status='SAMPLE' if result['count'] else 'EMPTY')
 
 
-def prove(inputs, domain, claim, *, timeout_ms=5000):
-    """Check satisfiability first, then seek a model of domain AND NOT claim."""
+def _python_value(z3, value):
+    if z3.is_true(value):
+        return True
+    if z3.is_false(value):
+        return False
+    if z3.is_int_value(value):
+        return value.as_long()
+    if z3.is_rational_value(value):
+        return value.as_fraction()
+    return None
+
+
+def prove(inputs, domain, claim, *, timeout_ms=5000, typed=False):
+    """Check a model; optionally add exact positional witnesses."""
+    if type(typed) is not bool:
+        raise ValueError('typed must be bool')
     import z3
     inputs = tuple(inputs)
     if not z3.is_bool(domain) or not z3.is_bool(claim):
@@ -196,6 +210,14 @@ def prove(inputs, domain, claim, *, timeout_ms=5000):
     solver = z3.Solver(ctx=domain.ctx)
     solver.set(timeout=timeout_ms)
     solver.add(domain)
+
+    def record(field, model):
+        raw = tuple(model.eval(x, model_completion=True) for x in inputs)
+        result[field] = {str(x): str(v) for x, v in zip(inputs, raw)}
+        if typed:
+            args = tuple(_python_value(z3, v) for v in raw)
+            result['typed_' + field] = None if any(v is None for v in args) else args
+
     result = dict(version=z3.get_version_string(), timeout_ms=timeout_ms)
     for phase in ('domain', 'counterexample'):
         status = solver.check()
@@ -204,10 +226,10 @@ def prove(inputs, domain, claim, *, timeout_ms=5000):
         if status == z3.unsat:
             return dict(result, status='EMPTY' if phase == 'domain' else 'PROVED_MODEL')
         model = solver.model()
-        values = {str(x): str(model.eval(x, model_completion=True)) for x in inputs}
         if phase == 'counterexample':
-            return dict(result, status='FAIL', input=values, model=str(model))
-        result['witness'] = values
+            record('input', model)
+            return dict(result, status='FAIL', model=str(model))
+        record('witness', model)
         # A true implication does not show that the guarded case can occur.
         if z3.is_implies(claim):
             guard = claim.arg(0)
@@ -216,9 +238,22 @@ def prove(inputs, domain, claim, *, timeout_ms=5000):
                 return dict(result, status='UNKNOWN', phase='guard', reason=solver.reason_unknown())
             if reachable == z3.unsat:
                 return dict(result, status='UNREACHABLE', guard=str(guard))
-            example = solver.model()
-            result['guard_witness'] = {str(x): str(example.eval(x, model_completion=True)) for x in inputs}
+            record('guard_witness', solver.model())
         solver.add(z3.Not(claim))
+
+
+def replay_counterexample(result, fn, *, valid):
+    """Run trusted code once on positional arguments from a trusted prove result."""
+    from fractions import Fraction
+    args = result.get('typed_input')
+    raw = result.get('input')
+    if (result.get('status') != 'FAIL' or type(raw) is not dict or
+            type(args) is not tuple or not args or len(args) != len(raw) or
+            any(type(x) not in (int, bool, Fraction) for x in args)):
+        raise ValueError('expected a supported typed counterexample')
+    if valid(args) is not True:
+        raise ValueError('counterexample outside implementation domain')
+    return fn(*args)
 
 
 def challenge(rule, control, mutant, *, axes, declared_axes, limit=100000):
@@ -248,22 +283,34 @@ def challenge(rule, control, mutant, *, axes, declared_axes, limit=100000):
     return dict(bad, phase='mutant', status=status, control_checked=good['checked'])
 
 
-def reduce_trace(trace, failure_id, *, valid, budget=64):
-    """Remove events preserving a stable failure ID. Count validation attempts too."""
-    if type(trace) is not tuple or type(budget) is not int or budget < 2:
-        raise ValueError('tuple trace and budget >= 2 required')
-    best, calls, key = trace, 0, None
+def _deletions(t):
+    for i in range(len(t)):
+        yield t[:i] + t[i+1:]
+
+
+def _integer_moves(t):
+    for i, n in enumerate(t):
+        if n:
+            sign = 1 if n > 0 else -1
+            for m in dict.fromkeys((0, abs(n) // 2, abs(n) - 1)):
+                yield t[:i] + (sign * m,) + t[i+1:]
+
+
+def _reduce(start, failure_id, valid, budget, moves, field):
+    if type(budget) is not int or budget < 2:
+        raise ValueError('budget >= 2 required')
+    best, calls, key = start, 0, None
 
     def result(status):
-        return dict(status=status, trace=best, id=key, calls=calls)
+        return {'status': status, field: best, 'id': key, 'calls': calls}
 
-    def run(value, *, required=False):
+    def run(value, required=False):
         nonlocal calls
         calls += 1
-        admissible = valid(value)
-        if type(admissible) is not bool or (required and not admissible):
-            raise ValueError('invalid trace or predicate')
-        tag = failure_id(value) if admissible else None
+        allowed = valid(value)
+        if type(allowed) is not bool or (required and not allowed):
+            raise ValueError('invalid case or predicate')
+        tag = failure_id(value) if allowed else None
         if tag is not None and (type(tag) is not str or not tag):
             raise ValueError('expected a nonempty failure ID or None')
         return tag
@@ -274,22 +321,36 @@ def reduce_trace(trace, failure_id, *, valid, budget=64):
             return result('NO_FAILURE')
         if run(best) != key:
             return result('UNSTABLE')
+        candidates = iter(moves(best))
+        candidate = next(candidates, None)
         if calls == budget:
-            return result('PARTIAL' if best else 'UNCHANGED')
-        i = 0
-        while i < len(best) and calls < budget - 1:
-            smaller = best[:i] + best[i+1:]
-            if run(smaller) == key:
-                best, i = smaller, 0
-            else:
-                i += 1
+            return result('PARTIAL' if candidate is not None else 'UNCHANGED')
+        while candidate is not None and calls < budget - 1:
+            if run(candidate) == key:
+                best = candidate
+                candidates = iter(moves(best))
+            candidate = next(candidates, None)
         if run(best) != key:
             return result('UNSTABLE')
-        if i < len(best):
+        if candidate is not None:
             return result('PARTIAL')
-        return result('REDUCED' if len(best) < len(trace) else 'UNCHANGED')
+        return result('UNCHANGED' if best is start else 'REDUCED')
     except Exception:
         return result('ERROR')
+
+
+def reduce_trace(trace, failure_id, *, valid, budget=64):
+    """Remove events preserving a stable failure ID. Count validation attempts too."""
+    if type(trace) is not tuple:
+        raise ValueError('tuple trace and budget >= 2 required')
+    return _reduce(trace, failure_id, valid, budget, _deletions, 'trace')
+
+
+def reduce_args(args, failure_id, *, valid, budget=64):
+    """Shrink a nonempty tuple of exact integers; never change arity."""
+    if type(args) is not tuple or not args or any(type(x) is not int for x in args):
+        raise ValueError('expected a nonempty integer tuple')
+    return _reduce(args, failure_id, valid, budget, _integer_moves, 'input')
 
 
 def decision_card(result, *, detailed=False):
