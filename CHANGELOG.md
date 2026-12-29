@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
+### Added
+
+- `prove(..., typed=True)` сохраняет точные значения поддерживаемых типов. `replay_counterexample` проверяет пример на функции, `reduce_args` сокращает целые аргументы с сохранением идентификатора сбоя. Прежний строковый вывод доступен по умолчанию.
+- Добавлены девять пар заданий, контроль подмен и диагностика превышения размера каждого справочника.
+
+### Changed
+
+- Основная инструкция сократилась с 4 100 до 3 422 символов. В тематических проверках уточнены повтор после отказа, выбор строки, вложенное чтение и полный журнал вызовов.
+- Порядок обязательного чтения не меняется: безопасное исключение повторов не подтверждено.
+
 ## [0.7.0] - 2026-12-27
 
 ### Changed
@@ -55,7 +67,8 @@
 - Устанавливаемый пакет навыка отделён от тестов.
 - Объяснение доказательств на Z3 для смежных бронирований и границ такого доказательства.
 
-[Unreleased]: https://github.com/Muryginds/invariant-check/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Muryginds/invariant-check/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Muryginds/invariant-check/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Muryginds/invariant-check/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/Muryginds/invariant-check/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/Muryginds/invariant-check/compare/v0.6.0...v0.6.1
