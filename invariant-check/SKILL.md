@@ -1,7 +1,7 @@
 ---
 name: invariant-check
 description: Use when testing ideas or code. Find counterexamples.
-version: 0.7.0
+version: 0.8.0
 author: invariant-check contributors
 license: MIT
 platforms: [linux, macos]

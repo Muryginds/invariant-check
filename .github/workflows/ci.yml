@@ -7,37 +7,63 @@ on:
 
 jobs:
   test:
-    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    name: ${{ matrix.os }} · Python 3.9–3.13
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ['3.10', '3.11', '3.12', '3.13']
-        include:
-          - os: ubuntu-24.04  # ubuntu-latest (26.04) ships no Python 3.9 build
-            python: '3.9'
-          - os: macos-latest
-            python: '3.9'
+        # Ubuntu 24.04 supports the whole range, including Python 3.9.
+        os: [ubuntu-24.04, macos-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+        id: checkout
+
+      - name: Set up Python 3.9
+        id: py39
+        if: "!cancelled() && steps.checkout.outcome == 'success'"
+        uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python }}
-      - name: Demo without the solver (must stay green)
-        run: python3 -B invariant-check/scripts/demo.py
-      - name: Demo without the solver and --require-z3 (must fail)
-        run: |
-          if python3 -B invariant-check/scripts/demo.py --require-z3; then
-            echo "::error::--require-z3 without --z3 exited 0"; exit 1
-          fi
-      - name: Install the solver
-        run: python3 -m pip install -r requirements-dev.txt
-      - name: Demo, unit tests, exchange acceptance
-        run: |
-          set -eu
-          python3 -B invariant-check/scripts/demo.py --z3 --require-z3
-          PYTHONPATH="$PWD/invariant-check/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m unittest discover -s tests
-          python3 -B tests/exchange.py
-      - name: Mutation controls
-        run: python3 -B tests/mutations.py
+          python-version: '3.9'
+      - name: Test Python 3.9
+        if: "!cancelled() && steps.py39.outcome == 'success'"
+        run: bash .github/test.sh 3.9
+
+      - name: Set up Python 3.10
+        id: py310
+        if: "!cancelled() && steps.checkout.outcome == 'success'"
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Test Python 3.10
+        if: "!cancelled() && steps.py310.outcome == 'success'"
+        run: bash .github/test.sh 3.10
+
+      - name: Set up Python 3.11
+        id: py311
+        if: "!cancelled() && steps.checkout.outcome == 'success'"
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test Python 3.11
+        if: "!cancelled() && steps.py311.outcome == 'success'"
+        run: bash .github/test.sh 3.11
+
+      - name: Set up Python 3.12
+        id: py312
+        if: "!cancelled() && steps.checkout.outcome == 'success'"
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test Python 3.12
+        if: "!cancelled() && steps.py312.outcome == 'success'"
+        run: bash .github/test.sh 3.12
+
+      - name: Set up Python 3.13
+        id: py313
+        if: "!cancelled() && steps.checkout.outcome == 'success'"
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Test Python 3.13
+        if: "!cancelled() && steps.py313.outcome == 'success'"
+        run: bash .github/test.sh 3.13
