@@ -34,6 +34,15 @@ FILES = {
 }
 
 
+class Mismatch(ValueError):
+    """Relative names only; never the absolute location."""
+
+    def __init__(self, seen, irregular=()):
+        super().__init__('package contents differ')
+        self.details = dict(missing=sorted(FILES - seen),
+                            unexpected=sorted((seen - FILES) | set(irregular)))
+
+
 def cache_mode():
     if os.environ.get('IC_NO_CACHE', '') not in ('', '0'):  # same rule as ic_replay
         return 'disabled'
@@ -53,7 +62,7 @@ def cache_mode():
 
 
 def inventory(root):
-    paths = set()
+    paths, irregular = set(), set()
     for folder in ('', 'references', 'scripts'):
         parent = root / folder
         if parent.is_symlink():
@@ -64,10 +73,10 @@ def inventory(root):
             if name in ('references', 'scripts', 'scripts/__pycache__') and stat.S_ISDIR(mode):
                 continue
             if not stat.S_ISREG(mode):
-                raise ValueError('unexpected entry')
+                irregular.add(name)
             paths.add(name)
-    if paths != FILES:
-        raise ValueError('package contents differ')
+    if irregular or paths != FILES:
+        raise Mismatch(paths, irregular)
     digest = hashlib.sha256()
     functions = []
     for name in sorted(paths):
@@ -96,6 +105,9 @@ def main():
         parser.error('expected 64 hexadecimal digits')
     try:
         result = inventory(Path(__file__).absolute().parents[1])
+    except Mismatch as exc:
+        print(json.dumps(dict(status='invalid_package', **exc.details), sort_keys=True))
+        return 2
     except (OSError, ValueError, SyntaxError, RecursionError):
         print(json.dumps(dict(status='invalid_package')))
         return 2

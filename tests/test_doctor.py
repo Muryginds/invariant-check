@@ -61,6 +61,23 @@ class Doctor(unittest.TestCase):
         self.assertEqual(changed['version'], original['version'])
         self.assertFalse(changed['matches'])
 
+    def test_opt_out_matches_the_cache(self):
+        for value, mode in [('true', 'disabled'), ('0', 'local_supported'), ('', 'local_supported')]:
+            env = dict(os.environ, HERMES_HOME=str(self.home), IC_NO_CACHE=value)
+            result = subprocess.run([sys.executable, '-I', '-B', str(self.script)], env=env,
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(json.loads(result.stdout)['cache'], mode, value)
+
+    def test_names_the_difference(self):
+        (self.root / '.DS_Store').touch()
+        (self.root / 'references/grid.md').unlink()
+        self.assertEqual(self.doctor(status=2), dict(
+            status='invalid_package', missing=['references/grid.md'], unexpected=['.DS_Store']))
+        (self.root / '.DS_Store').unlink()
+        (self.root / 'references/grid.md').symlink_to(self.root / 'SKILL.md')
+        self.assertEqual(self.doctor(status=2), dict(
+            status='invalid_package', missing=[], unexpected=['references/grid.md']))
+
     def test_extra_code(self):
         (self.root / 'scripts/extra.py').write_text('pass')
         self.assertEqual(self.doctor(status=2)['status'], 'invalid_package')
