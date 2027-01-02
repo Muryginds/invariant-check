@@ -53,6 +53,17 @@ class Reduction(unittest.TestCase):
         self.assertEqual((r['status'], r['checked'], r['declared_total']),
                          ('EXHAUSTIVE', 165, 165), r)
 
+    def test_error_reason(self):
+        def broken(_):
+            raise LookupError('broken check')
+        for run, field in ((ic.reduce_args, 'input'), (ic.reduce_trace, 'trace')):
+            r = run((3, 2), broken, valid=lambda t: True)
+            self.assertEqual((r['status'], r['reason'], r[field]),
+                             ('ERROR', "LookupError('broken check')", (3, 2)))
+            r = run((3, 2), lambda t: 'same', valid=lambda t: 1)
+            self.assertIn('invalid case or predicate', r['reason'])
+            self.assertNotIn('reason', run((3, 2), lambda t: None, valid=lambda t: True))
+
     def test_validation(self):
         oracle = Mock(return_value='same')
         for answer in (False, 1):

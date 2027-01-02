@@ -95,10 +95,34 @@ def grid(axes, reference, candidate, *, limit=100000, declared_axes=None):
     return out
 
 
+def _items(expected, actual):
+    """Pair up the contents of two same-type containers; None when shapes differ."""
+    if len(expected) != len(actual):
+        return None
+    if isinstance(expected, (tuple, list)):
+        return list(zip(expected, actual))
+    own = {key: key for key in actual}  # the equal key may have another type
+    if any(key not in own for key in expected):
+        return None
+    pairs = [(key, own[key]) for key in expected]
+    if isinstance(expected, dict):
+        pairs += [(value, actual[key]) for key, value in expected.items()]
+    return pairs
+
+
 def _verdict(expected, actual):
-    """None when equal, ERROR when both sides are NaN (no verdict), else FAIL."""
+    """None when equal, ERROR when both sides are NaN (no verdict), else FAIL.
+
+    Built-in containers are compared item by item under the same rules.
+    """
     if type(actual) is not type(expected):
         return 'FAIL'
+    if isinstance(expected, (tuple, list, dict, set, frozenset)):
+        pairs = _items(expected, actual)
+        found = {'FAIL'} if pairs is None else {_verdict(*pair) for pair in pairs}
+        for verdict in ('FAIL', 'ERROR'):
+            if verdict in found:
+                return verdict
     if type(expected) is Decimal and (expected.is_nan() or actual.is_nan()):
         return 'ERROR' if expected.is_nan() and actual.is_nan() else 'FAIL'
     if actual != expected:
@@ -128,7 +152,7 @@ def _compare_grid(axes, reference, candidate, limit, result):
                 return dict(result, status='ERROR', input=args, stage=stage, reason='NaN from both sides')
             if verdict:
                 return dict(result, status='FAIL', input=args, expected=expected, actual=actual)
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:
             return dict(result, status='ERROR', input=args, stage=stage, reason=repr(exc))
         result['count'] += 1
     return dict(result, status='EXHAUSTIVE' if result['count'] == total else 'UNKNOWN')
@@ -163,7 +187,7 @@ def probe(cases, reference, candidate, *, budget=16):
             if verdict:
                 return dict(result, status='FAIL', input=(case,), expected=expected, actual=actual)
             result['count'] += 1
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         if stage != 'cases':
             result['input'] = (case,)
         return dict(result, status='ERROR', stage=stage, reason=repr(exc))
@@ -335,8 +359,8 @@ def _reduce(start, failure_id, valid, budget, moves, field):
         if candidate is not None:
             return result('PARTIAL')
         return result('UNCHANGED' if best is start else 'REDUCED')
-    except Exception:
-        return result('ERROR')
+    except (Exception, SystemExit) as exc:
+        return dict(result('ERROR'), reason=repr(exc))
 
 
 def reduce_trace(trace, failure_id, *, valid, budget=64):

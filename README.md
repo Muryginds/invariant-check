@@ -44,6 +44,6 @@ python3 -I -B examples/practical.py
 
 [Кеш](invariant-check/references/replay.md) хранит числа без шифрования. Используйте только синтетические данные или отключите кеш: `IC_NO_CACHE=1`.
 
-Кандидат в этой ветке: [точные аргументы Z3 и повтор на функции](invariant-check/references/prove.md) и [сокращение целых аргументов](invariant-check/references/challenge-reduce.md). `prove` по умолчанию возвращает прежний формат.
+С версии 0.8.0 доступны [точные аргументы Z3 и повтор на функции](invariant-check/references/prove.md) и [сокращение целых аргументов](invariant-check/references/challenge-reduce.md). `prove` по умолчанию возвращает прежний формат.
 
 [Тесты](CONTRIBUTING.md) · [История изменений](CHANGELOG.md) · [Лицензия MIT](LICENSE)

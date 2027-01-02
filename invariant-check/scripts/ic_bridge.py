@@ -15,7 +15,7 @@ def main(args):
     if any(not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{0,62}', s) for s in scope):
         return 2
     root = Path(os.environ.get('HERMES_HOME', ''))
-    if not root.is_absolute() or os.environ.get('IC_NO_CACHE') == '1':
+    if not root.is_absolute() or store._disabled():
         return 3
     try:
         (root / '.invariant-check-client').lstat()

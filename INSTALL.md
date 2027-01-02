@@ -64,9 +64,9 @@ python3 -I -B invariant-check/scripts/doctor.py
 python3 -I -B scripts/doctor.py
 ```
 
-Сравнивайте `sha256` с отпечатком **пакета** в описании соответствующего релиза, не с хешем ZIP. Параметр `--expect` принимает этот отпечаток. Код выхода: 0 — отчёт готов или есть совпадение, 1 — несовпадение, 2 — неверная команда или состав пакета. Диагностика не открывает кеш. Она не доказывает, что агент загрузил навык или что решатель работает. `local_supported` означает поддержку платформы, а не проверку прав записи.
+Сравнивайте `sha256` с отпечатком **пакета** в описании соответствующего релиза, не с хешем ZIP. Параметр `--expect` принимает этот отпечаток. Код выхода: 0 — отчёт готов или есть совпадение, 1 — несовпадение, 2 — неверная команда или состав пакета. Поля `missing` и `unexpected` называют недостающие и лишние файлы, например `.DS_Store`. Диагностика не открывает кеш. Она не доказывает, что агент загрузил навык или что решатель работает. `local_supported` означает поддержку платформы, а не проверку прав записи.
 
-Use `--expect` with the **package** SHA-256 from the matching release, not the ZIP digest. Exit codes: 0 for a report or match, 1 for a mismatch, 2 for invalid arguments or layout. The report does not open the cache or verify agent loading, solver execution or write access. `local_supported` only indicates platform support.
+Use `--expect` with the **package** SHA-256 from the matching release, not the ZIP digest. Exit codes: 0 for a report or match, 1 for a mismatch, 2 for invalid arguments or layout. The `missing` and `unexpected` fields name the files that differ, such as `.DS_Store`. The report does not open the cache or verify agent loading, solver execution or write access. `local_supported` only indicates platform support.
 
 ## Первый запуск · First use
 
