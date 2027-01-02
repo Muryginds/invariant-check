@@ -95,10 +95,34 @@ def grid(axes, reference, candidate, *, limit=100000, declared_axes=None):
     return out
 
 
+def _items(expected, actual):
+    """Pair up the contents of two same-type containers; None when shapes differ."""
+    if len(expected) != len(actual):
+        return None
+    if isinstance(expected, (tuple, list)):
+        return list(zip(expected, actual))
+    own = {key: key for key in actual}  # the equal key may have another type
+    if any(key not in own for key in expected):
+        return None
+    pairs = [(key, own[key]) for key in expected]
+    if isinstance(expected, dict):
+        pairs += [(value, actual[key]) for key, value in expected.items()]
+    return pairs
+
+
 def _verdict(expected, actual):
-    """None when equal, ERROR when both sides are NaN (no verdict), else FAIL."""
+    """None when equal, ERROR when both sides are NaN (no verdict), else FAIL.
+
+    Built-in containers are compared item by item under the same rules.
+    """
     if type(actual) is not type(expected):
         return 'FAIL'
+    if isinstance(expected, (tuple, list, dict, set, frozenset)):
+        pairs = _items(expected, actual)
+        found = {'FAIL'} if pairs is None else {_verdict(*pair) for pair in pairs}
+        for verdict in ('FAIL', 'ERROR'):
+            if verdict in found:
+                return verdict
     if type(expected) is Decimal and (expected.is_nan() or actual.is_nan()):
         return 'ERROR' if expected.is_nan() and actual.is_nan() else 'FAIL'
     if actual != expected:
