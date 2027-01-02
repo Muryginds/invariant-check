@@ -359,8 +359,8 @@ def _reduce(start, failure_id, valid, budget, moves, field):
         if candidate is not None:
             return result('PARTIAL')
         return result('UNCHANGED' if best is start else 'REDUCED')
-    except (Exception, SystemExit):
-        return result('ERROR')
+    except (Exception, SystemExit) as exc:
+        return dict(result('ERROR'), reason=repr(exc))
 
 
 def reduce_trace(trace, failure_id, *, valid, budget=64):
