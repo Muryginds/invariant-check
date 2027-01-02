@@ -21,6 +21,11 @@ CAP = SIZE * SLOTS
 TTL = 30 * 86400
 
 
+def _disabled():
+    """Any value except an empty string or 0 opts out: a typo must not enable storage."""
+    return os.environ.get('IC_NO_CACHE', '') not in ('', '0')
+
+
 def _key(project, rule, revision):
     if not all(type(v) is str and 0 < len(v) <= 512 and v.strip() and '\0' not in v
                for v in (project, rule, revision)):
@@ -46,7 +51,7 @@ def _path(path):
 
 @contextmanager
 def _open(path, write):
-    if fcntl is None or os.environ.get('IC_NO_CACHE') == '1' or not hasattr(os, 'O_NOFOLLOW'):
+    if fcntl is None or _disabled() or not hasattr(os, 'O_NOFOLLOW'):
         raise OSError('disabled')
     flags = (os.O_RDWR | os.O_CREAT) if write else os.O_RDONLY
     fd = os.open(_path(path), flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
@@ -54,14 +59,24 @@ def _open(path, write):
         fcntl.flock(fd, (fcntl.LOCK_EX if write else fcntl.LOCK_SH) | fcntl.LOCK_NB)
         st = os.fstat(fd)
         if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1
-                or st.st_mode & 0o077 or st.st_size > CAP or st.st_size % SIZE):
+                or st.st_mode & 0o077 or st.st_size > CAP):
             raise OSError('unsafe or malformed file')
         data = os.read(fd, CAP)
-        if len(data) != st.st_size or (data and not data.startswith(MAGIC)):
+        if len(data) != st.st_size or (data and not _ours(data)):
             raise OSError('not a cache')
         yield fd, data
     finally:
         os.close(fd)
+
+
+def _intact(data, pos):
+    return (data.startswith(MAGIC, pos) and pos + SIZE <= len(data)
+            and zlib.crc32(data[pos:pos+BODY.size]) == CRC.unpack_from(data, pos+BODY.size)[0])
+
+
+def _ours(data):
+    """One intact record, even an expired one, tells a damaged cache from a foreign file."""
+    return data.startswith(MAGIC) or any(_intact(data, i) for i in range(0, len(data), SIZE))
 
 
 def _records(data, now, prefix=MAGIC):
@@ -74,7 +89,7 @@ def _records(data, now, prefix=MAGIC):
         if pos % SIZE:
             continue
         start = pos + SIZE
-        if zlib.crc32(data[pos:pos+BODY.size]) != CRC.unpack_from(data, pos+BODY.size)[0]:
+        if not _intact(data, pos):  # damaged or torn: the slot is free for the next write
             continue
         _, p, r, ts, seq, n, *values = BODY.unpack_from(data, pos)
         if 0 <= now-ts < TTL and 1 <= n <= 32 and 0 < seq < (1 << 63):
@@ -100,7 +115,7 @@ def recall(project, rule, revision, *, path=None):
     """Two most recent compatible vectors at most. A miss is never a verdict."""
     try:
         p, r = _key(project, rule, revision)
-        if path is None and os.environ.get('IC_NO_CACHE') != '1':
+        if path is None and not _disabled():
             home = Path(os.environ.get('HERMES_HOME', ''))
             if home.is_absolute():
                 try:

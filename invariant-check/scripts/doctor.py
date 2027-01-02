@@ -35,7 +35,7 @@ FILES = {
 
 
 def cache_mode():
-    if os.environ.get('IC_NO_CACHE') == '1':
+    if os.environ.get('IC_NO_CACHE', '') not in ('', '0'):  # same rule as ic_replay
         return 'disabled'
     home = Path(os.environ.get('HERMES_HOME', ''))
     try:
