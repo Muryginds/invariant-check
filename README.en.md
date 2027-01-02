@@ -44,6 +44,6 @@ python3 -I -B examples/practical.py
 
 The [optional cache](invariant-check/references/replay.md) stores unencrypted numbers. Use only synthetic inputs or set `IC_NO_CACHE=1` to disable it.
 
-This branch adds [exact Z3 arguments and function replay](invariant-check/references/prove.md) and [integer argument reduction](invariant-check/references/challenge-reduce.md). The default `prove` format is unchanged.
+Version 0.8.0 added [exact Z3 arguments and function replay](invariant-check/references/prove.md) and [integer argument reduction](invariant-check/references/challenge-reduce.md). The default `prove` format is unchanged.
 
 [Tests](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
