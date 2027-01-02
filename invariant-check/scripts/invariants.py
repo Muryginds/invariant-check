@@ -152,7 +152,7 @@ def _compare_grid(axes, reference, candidate, limit, result):
                 return dict(result, status='ERROR', input=args, stage=stage, reason='NaN from both sides')
             if verdict:
                 return dict(result, status='FAIL', input=args, expected=expected, actual=actual)
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:
             return dict(result, status='ERROR', input=args, stage=stage, reason=repr(exc))
         result['count'] += 1
     return dict(result, status='EXHAUSTIVE' if result['count'] == total else 'UNKNOWN')
@@ -187,7 +187,7 @@ def probe(cases, reference, candidate, *, budget=16):
             if verdict:
                 return dict(result, status='FAIL', input=(case,), expected=expected, actual=actual)
             result['count'] += 1
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         if stage != 'cases':
             result['input'] = (case,)
         return dict(result, status='ERROR', stage=stage, reason=repr(exc))
@@ -359,7 +359,7 @@ def _reduce(start, failure_id, valid, budget, moves, field):
         if candidate is not None:
             return result('PARTIAL')
         return result('UNCHANGED' if best is start else 'REDUCED')
-    except Exception:
+    except (Exception, SystemExit):
         return result('ERROR')
 
 
